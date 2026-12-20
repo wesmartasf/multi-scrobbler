@@ -4,8 +4,8 @@
 ; backend source, Windows x64 production node_modules, and ms-launcher.exe
 ; (with a system tray icon to open the portal or stop the server).
 ;
-; Installs to %LOCALAPPDATA%\Programs\Multi-Scrobbler without admin rights.
-; Data, config (.env, config.json), and logs live in %LOCALAPPDATA%\MultiScrobbler.
+; Everything lives under %LOCALAPPDATA%\Programs\multi-scrobbler (no admin rights).
+; Data, config (.env, config.json), database, and logs live in {app}\data.
 ;
 ; Silent install:
 ;   Multi-Scrobbler-Setup-0.21.7-x64.exe /VERYSILENT /PORT=9078
@@ -27,7 +27,7 @@ AppPublisher=FoxxMD (community Windows installer)
 AppPublisherURL=https://github.com/FoxxMD/multi-scrobbler
 AppSupportURL=https://docs.multi-scrobbler.app
 ; With PrivilegesRequired=lowest, {autopf} is %LOCALAPPDATA%\Programs.
-DefaultDirName={autopf}\Multi-Scrobbler
+DefaultDirName={autopf}\multi-scrobbler
 DisableProgramGroupPage=yes
 LicenseFile=..\LICENSE
 PrivilegesRequired=lowest
@@ -71,7 +71,10 @@ Filename: "{app}\ms-launcher.exe"; Description: "Open Multi-Scrobbler"; Flags: p
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\scripts\stop-ms.ps1"" -InstallDir ""{app}"""; RunOnceId: "StopMultiScrobbler"; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
-Type: filesandordirs; Name: "{app}"
+Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\scripts"
+Type: files; Name: "{app}\ms-launcher.exe"
+Type: files; Name: "{app}\ms.ico"
 
 [Code]
 var
@@ -101,7 +104,7 @@ end;
 
 function DataDir: String;
 begin
-  Result := ExpandConstant('{localappdata}\MultiScrobbler');
+  Result := ExpandConstant('{app}\data');
 end;
 
 function PreviousPort: String;
@@ -155,7 +158,8 @@ begin
   PortHint.Caption := 'Multi-Scrobbler defaults to 9078. Setup checks that Windows lets it listen ' +
     'on the port before installing.' + #13#10 + #13#10 +
     'Requires Node.js 24+ (from https://nodejs.org/). Open the dashboard at ' +
-    'http://127.0.0.1:<port>/ once installed. Your config and logs are stored in ' + DataDir + '.';
+    'http://127.0.0.1:<port>/ once installed. Everything (including your config and logs) is ' +
+    'stored inside the install folder.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -233,7 +237,10 @@ begin
            DataDir + '?' + #13#10 + #13#10 +
            'Choose No to keep it for a future reinstall.',
            mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      begin
         DelTree(DataDir, True, True, True);
+        RemoveDir(ExpandConstant('{app}'));
+      end;
     end;
   end;
 end;
