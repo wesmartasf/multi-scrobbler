@@ -57,6 +57,14 @@ jobs:
           Copy-Item -Recurse -Path 'src/core' -Destination (Join-Path $appDir 'src/core')
           Copy-Item -Recurse -Path 'dist' -Destination (Join-Path $appDir 'dist')
 
+          # Fix Windows Express route path: path.resolve('/', 'docs') becomes 'C:\docs'
+          $serverIndex = Join-Path $appDir 'src/backend/server/index.ts'
+          if (Test-Path $serverIndex) {
+            $s = Get-Content $serverIndex -Raw
+            $s = $s.Replace("app.use(path.resolve(basePath, 'docs'),", "app.use(path.posix.join(basePath, 'docs'),")
+            Set-Content -Path $serverIndex -Value $s -NoNewline
+          }
+
           Push-Location $appDir
           npm ci --omit=dev --no-audit
           if ($LASTEXITCODE -ne 0) { throw "npm ci --omit=dev failed with exit code $LASTEXITCODE" }
