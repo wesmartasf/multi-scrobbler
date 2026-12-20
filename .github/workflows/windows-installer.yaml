@@ -88,6 +88,12 @@ jobs:
           foreach ($p in $prune) {
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $p
           }
+
+          # Strip non-runtime type declarations and source maps so Windows installs
+          # extract thousands fewer tiny files (huge NTFS / Defender speedup)
+          Get-ChildItem -Path 'node_modules' -Recurse -File -Include '*.d.ts', '*.d.mts', '*.d.cts', '*.map' -ErrorAction SilentlyContinue |
+            Remove-Item -Force -ErrorAction SilentlyContinue
+
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'patches'
           Pop-Location
 
