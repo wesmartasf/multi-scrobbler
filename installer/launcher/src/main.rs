@@ -120,6 +120,7 @@ fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<Child
     cmd.arg(&entry_point)
         .current_dir(&app_dir)
         .env("NODE_ENV", "production")
+        .env("DOTENV_CONFIG_PATH", data.join(".env"))
         .env("PORT", port.to_string())
         .env("CONFIG_DIR", data)
         .env("DATA_DIR", data)
