@@ -80,19 +80,6 @@ jobs:
           Remove-Item -Recurse -Force -ErrorAction SilentlyContinue 'patches'
           Pop-Location
 
-      - name: Download portable Node.js x64 runtime
-        shell: pwsh
-        run: |
-          $v = '${{ steps.node_ver.outputs.version }}'
-          $zip = "$env:RUNNER_TEMP/node-$v-win-x64.zip"
-          $out = "$env:RUNNER_TEMP/node-extract"
-          $url = "https://nodejs.org/dist/$v/node-$v-win-x64.zip"
-          Write-Host "Downloading $url"
-          Invoke-WebRequest -Uri $url -OutFile $zip
-          Expand-Archive -Path $zip -DestinationPath $out -Force
-          New-Item -ItemType Directory -Force -Path 'dist-win/node' | Out-Null
-          Copy-Item "$out/node-$v-win-x64/node.exe" 'dist-win/node/node.exe'
-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
