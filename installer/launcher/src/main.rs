@@ -8,11 +8,11 @@
 //   ms-launcher.exe --tray          internal: host the Windows notification-area icon
 //   --quiet                         never show message boxes; report failure by exit code
 //
-// Layout (per-user install):
-//   <install dir>\app\src\backend\index.ts                  backend entry point
-//   <install dir>\ms.ico                                    tray & shortcut icon
-//   %LOCALAPPDATA%\MultiScrobbler\.env                      PORT and user env settings
-//   %LOCALAPPDATA%\MultiScrobbler\logs\multi-scrobbler.log  server output
+// Layout (per-user install, everything under %LOCALAPPDATA%\Programs\multi-scrobbler):
+//   <install dir>\app\src\backend\index.ts              backend entry point
+//   <install dir>\ms.ico                                tray & shortcut icon
+//   <install dir>\data\.env                             PORT and user env settings
+//   <install dir>\data\logs\multi-scrobbler.log         server output
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::env;
@@ -29,11 +29,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(windows)]
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-fn data_dir() -> PathBuf {
-    env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("MultiScrobbler")
+fn data_dir(install: &Path) -> PathBuf {
+    install.join("data")
 }
 
 /// Reads `PORT=...` out of a `.env` file, ignoring comments and quotes.
@@ -688,7 +685,7 @@ fn main() {
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
-    let data = data_dir();
+    let data = data_dir(&install);
     let port = read_port(&data);
 
     if tray_mode {
