@@ -61,6 +61,17 @@ jobs:
           npm ci --omit=dev --no-audit
           if ($LASTEXITCODE -ne 0) { throw "npm ci --omit=dev failed with exit code $LASTEXITCODE" }
 
+          # Patch sqlite-up on Windows: dynamic import() requires file:// URLs
+          $sqliteUp = 'node_modules/sqlite-up/dist/index.js'
+          if (Test-Path $sqliteUp) {
+            $c = Get-Content $sqliteUp -Raw
+            if ($c -notmatch 'pathToFileURL') {
+              $c = $c -replace 'import path from "path";', "import path from `"path`";`nimport { pathToFileURL } from `"url`";"
+              $c = $c -replace 'await import\(fullPath\)', 'await import(pathToFileURL(fullPath).href)'
+              Set-Content -Path $sqliteUp -Value $c -NoNewline
+            }
+          }
+
           # Mirror Dockerfile production pruning where present
           $prune = @(
             'node_modules/typescript',
