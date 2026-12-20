@@ -1,6 +1,6 @@
 ; Inno Setup script for Multi-Scrobbler on Windows 11 (x64), per-user install.
 ;
-; Self-contained: bundles portable Node.js 24 x64, built frontend assets,
+; Requires Node.js 24+ installed on the PC. Bundles the built frontend assets,
 ; backend source, Windows x64 production node_modules, and ms-launcher.exe
 ; (with a system tray icon to open the portal or stop the server).
 ;
@@ -49,7 +49,6 @@ Name: "autostart"; Description: "Start Multi-Scrobbler automatically when I sign
 Name: "desktopicon"; Description: "Create a &desktop shortcut that opens Multi-Scrobbler"; Flags: unchecked
 
 [Files]
-Source: "{#DistDir}\node\*"; DestDir: "{app}\node"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#DistDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "stage\ms-launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\assets\favicon.ico"; DestDir: "{app}"; DestName: "ms.ico"; Flags: ignoreversion
@@ -155,8 +154,8 @@ begin
   PortHint.Height := ScaleY(96);
   PortHint.Caption := 'Multi-Scrobbler defaults to 9078. Setup checks that Windows lets it listen ' +
     'on the port before installing.' + #13#10 + #13#10 +
-    'Open the dashboard at http://127.0.0.1:<port>/ once installed. Your config and logs ' +
-    'are stored in ' + DataDir + '.';
+    'Requires Node.js 24+ (from https://nodejs.org/). Open the dashboard at ' +
+    'http://127.0.0.1:<port>/ once installed. Your config and logs are stored in ' + DataDir + '.';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -219,8 +218,9 @@ begin
 
   if RunHidden(AppDir + '\ms-launcher.exe', '--background --quiet') <> 0 then
     SuppressibleMsgBox('Multi-Scrobbler was installed, but it did not start listening on port ' +
-      IntToStr(CurrentPort) + '.' + #13#10 + #13#10 + 'Check the log at ' + DataDir +
-      '\logs\multi-scrobbler.log, or reinstall and pick a different port.', mbError, MB_OK, IDOK);
+      IntToStr(CurrentPort) + '.' + #13#10 + #13#10 +
+      'Make sure Node.js 24+ is installed (https://nodejs.org/), and check the log at ' + DataDir +
+      '\logs\multi-scrobbler.log.', mbError, MB_OK, IDOK);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
