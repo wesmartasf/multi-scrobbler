@@ -12,6 +12,9 @@ import { dirname, resolve } from 'node:path'
 // src/backend/server/index.ts and src/client/App.tsx.
 export default defineConfig(({ mode }) => {
     return {
+        resolve: {
+            dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'],
+        },
         server: {
             allowedHosts: (true as true),
             watch: {
