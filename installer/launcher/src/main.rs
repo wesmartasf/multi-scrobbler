@@ -1,6 +1,6 @@
-// Multi-Scrobbler Windows launcher: starts the bundled Node.js server if it is
-// not running, keeps a tray icon running to stop the server directly, and
-// optionally opens the dashboard.
+// Multi-Scrobbler Windows launcher: starts the Multi-Scrobbler Node.js server
+// using the system Node.js 24+ installation, keeps a tray icon running to stop
+// the server directly, and optionally opens the dashboard.
 //
 //   ms-launcher.exe                 start server if needed, ensure tray, open browser
 //   ms-launcher.exe --background    start server if needed, ensure tray, no browser
@@ -9,11 +9,10 @@
 //   --quiet                         never show message boxes; report failure by exit code
 //
 // Layout (per-user install):
-//   <install dir>\node\node.exe                         bundled Node.js 24 x64
-//   <install dir>\app\src\backend\index.ts              backend entry point
-//   <install dir>\ms.ico                                tray & shortcut icon
-//   %LOCALAPPDATA%\MultiScrobbler\.env                  PORT and user env settings
-//   %LOCALAPPDATA%\MultiScrobbler\logs\multi-scrobbler.log   server output
+//   <install dir>\app\src\backend\index.ts                  backend entry point
+//   <install dir>\ms.ico                                    tray & shortcut icon
+//   %LOCALAPPDATA%\MultiScrobbler\.env                      PORT and user env settings
+//   %LOCALAPPDATA%\MultiScrobbler\logs\multi-scrobbler.log  server output
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 use std::env;
@@ -60,6 +59,22 @@ fn read_port(data: &Path) -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+fn find_node() -> Option<PathBuf> {
+    if let Some(paths) = env::var_os("PATH") {
+        for dir in env::split_paths(&paths) {
+            let candidate = dir.join("node.exe");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    let default = PathBuf::from(r"C:\Program Files\nodejs\node.exe");
+    if default.is_file() {
+        return Some(default);
+    }
+    None
+}
+
 fn is_up(port: u16) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
@@ -78,6 +93,13 @@ fn wait_until_up(port: u16, secs: u32) -> bool {
 }
 
 fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<()> {
+    let node_exe = find_node().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "Node.js 24+ was not found. Please install Node.js 24 LTS from https://nodejs.org/ and try again.",
+        )
+    })?;
+
     let logs = data.join("logs");
     fs::create_dir_all(&logs)?;
     let log_path = logs.join("multi-scrobbler.log");
@@ -87,11 +109,11 @@ fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<()> {
     let log = OpenOptions::new().create(true).append(true).open(&log_path)?;
     let log_err = log.try_clone()?;
 
-    let node_exe = install.join("node").join("node.exe");
     let app_dir = install.join("app");
+    let entry_point = app_dir.join("src").join("backend").join("index.ts");
 
     let mut cmd = Command::new(node_exe);
-    cmd.arg("src/backend/index.ts")
+    cmd.arg(&entry_point)
         .current_dir(&app_dir)
         .env("NODE_ENV", "production")
         .env("PORT", port.to_string())
@@ -128,15 +150,17 @@ fn stop_server(install: &Path) {
         )
         .status();
     } else {
-        let exe = install
-            .join("node")
-            .join("node.exe")
+        let entry = install
+            .join("app")
+            .join("src")
+            .join("backend")
+            .join("index.ts")
             .to_string_lossy()
             .replace('\'', "''");
         let ps = format!(
-            "Get-Process -Name node -ErrorAction SilentlyContinue | \
-             Where-Object {{ $_.Path -eq '{exe}' }} | \
-             Stop-Process -Force -ErrorAction SilentlyContinue"
+            "Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" -ErrorAction SilentlyContinue | \
+             Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{entry}') }} | \
+             ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
         );
         let _ = hidden(
             "powershell.exe",
