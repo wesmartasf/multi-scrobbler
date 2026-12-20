@@ -19,11 +19,11 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{self, Command, Stdio};
-use std::time::Duration;
+use std::process::{self, Child, Command, Stdio};
+use std::time::{Duration, Instant};
 
 const DEFAULT_PORT: u16 = 9078;
-const STARTUP_WAIT_SECS: u32 = 60;
+const STARTUP_WAIT_SECS: u64 = 60;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 #[cfg(windows)]
@@ -77,22 +77,29 @@ fn find_node() -> Option<PathBuf> {
 
 fn is_up(port: u16) -> bool {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
-    TcpStream::connect_timeout(&addr, Duration::from_secs(2)).is_ok()
+    TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok()
 }
 
-fn wait_until_up(port: u16, secs: u32) -> bool {
-    for i in 0..secs {
-        if i > 0 {
-            std::thread::sleep(Duration::from_secs(1));
-        }
+fn wait_until_up(port: u16, secs: u64, mut child: Option<&mut Child>) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
         if is_up(port) {
             return true;
         }
+        if let Some(ref mut proc) = child {
+            if let Ok(Some(_)) = proc.try_wait() {
+                // Server process already exited (crashed); fail immediately.
+                return false;
+            }
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(500));
     }
-    false
 }
 
-fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<()> {
+fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<Child> {
     let node_exe = find_node().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::NotFound,
@@ -128,7 +135,7 @@ fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<()> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
-    cmd.spawn().map(|_| ())
+    cmd.spawn()
 }
 
 fn stop_server(install: &Path) {
@@ -689,13 +696,16 @@ fn main() {
         return;
     }
 
-    if !is_up(port) {
-        if let Err(e) = start_server(&install, &data, port) {
-            fail(quiet, &format!("Multi-Scrobbler could not be started: {e}"));
+    let mut child = if !is_up(port) {
+        match start_server(&install, &data, port) {
+            Ok(c) => Some(c),
+            Err(e) => fail(quiet, &format!("Multi-Scrobbler could not be started: {e}")),
         }
-    }
+    } else {
+        None
+    };
 
-    if !wait_until_up(port, STARTUP_WAIT_SECS) {
+    if !wait_until_up(port, STARTUP_WAIT_SECS, child.as_mut()) {
         fail(
             quiet,
             &format!(
