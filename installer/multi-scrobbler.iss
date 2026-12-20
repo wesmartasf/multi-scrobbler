@@ -34,7 +34,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.19041
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 WizardStyle=modern
 OutputDir=..\dist-installer
@@ -199,6 +199,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   AppDir: String;
+  Code: Integer;
 begin
   if CurStep <> ssPostInstall then
     Exit;
@@ -216,11 +217,10 @@ begin
   if not WizardIsTaskSelected('autostart') then
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'Multi-Scrobbler');
 
-  if RunHidden(AppDir + '\ms-launcher.exe', '--background --quiet') <> 0 then
-    SuppressibleMsgBox('Multi-Scrobbler was installed, but it did not start listening on port ' +
-      IntToStr(CurrentPort) + '.' + #13#10 + #13#10 +
-      'Make sure Node.js 24+ is installed (https://nodejs.org/), and check the log at ' + DataDir +
-      '\logs\multi-scrobbler.log.', mbError, MB_OK, IDOK);
+  // For silent installs, launch Multi-Scrobbler detached without blocking setup exit.
+  // Interactive installs launch via the Finish-page [Run] checkbox ("Open Multi-Scrobbler").
+  if WizardSilent then
+    Exec(AppDir + '\ms-launcher.exe', '--background --quiet', '', SW_HIDE, ewNoWait, Code);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
