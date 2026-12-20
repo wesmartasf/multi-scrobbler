@@ -32,12 +32,13 @@ jobs:
           node-version: ${{ steps.node_ver.outputs.version }}
           cache: npm
 
-      - name: Install dependencies and build frontend
+      - name: Install dependencies
+        run: npm ci --no-audit
+
+      - name: Build frontend
         env:
           NODE_ENV: production
-        run: |
-          npm ci --no-audit
-          npm run build:frontend
+        run: npm run build:frontend
 
       - name: Stage app files and production node_modules
         shell: pwsh
