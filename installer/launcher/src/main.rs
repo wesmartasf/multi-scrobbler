@@ -1,6 +1,7 @@
 // Multi-Scrobbler Windows launcher: starts the Multi-Scrobbler Node.js server
-// using the system Node.js 24+ installation, keeps a tray icon running to stop
-// the server directly, and optionally opens the dashboard.
+// using the system Node.js 24+ installation, optionally starts
+// data\windows-scrobbler.py hidden if present, keeps a tray icon running to
+// stop the server directly, and optionally opens the dashboard.
 //
 //   ms-launcher.exe                 start server if needed, ensure tray, open browser
 //   ms-launcher.exe --background    start server if needed, ensure tray, no browser
@@ -12,6 +13,7 @@
 //   <install dir>\app\src\backend\index.ts              backend entry point
 //   <install dir>\ms.ico                                tray & shortcut icon
 //   <install dir>\data\.env                             PORT and user env settings
+//   <install dir>\data\windows-scrobbler.py             optional hidden helper script
 //   <install dir>\data\logs\multi-scrobbler.log         server output
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -56,20 +58,31 @@ fn read_port(data: &Path) -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
-fn find_node() -> Option<PathBuf> {
+fn find_exe_in_path(name: &str) -> Option<PathBuf> {
     if let Some(paths) = env::var_os("PATH") {
         for dir in env::split_paths(&paths) {
-            let candidate = dir.join("node.exe");
+            let candidate = dir.join(name);
             if candidate.is_file() {
                 return Some(candidate);
             }
         }
+    }
+    None
+}
+
+fn find_node() -> Option<PathBuf> {
+    if let Some(p) = find_exe_in_path("node.exe") {
+        return Some(p);
     }
     let default = PathBuf::from(r"C:\Program Files\nodejs\node.exe");
     if default.is_file() {
         return Some(default);
     }
     None
+}
+
+fn find_python() -> Option<PathBuf> {
+    find_exe_in_path("pythonw.exe").or_else(|| find_exe_in_path("python.exe"))
 }
 
 fn is_up(port: u16) -> bool {
@@ -136,6 +149,61 @@ fn start_server(install: &Path, data: &Path, port: u16) -> std::io::Result<Child
     cmd.spawn()
 }
 
+fn start_windows_scrobbler_if_present(data: &Path, port: u16) {
+    let script = data.join("windows-scrobbler.py");
+    if !script.is_file() {
+        return;
+    }
+
+    // Avoid duplicate instances if this exact script is already running.
+    let needle = script.to_string_lossy().replace('\'', "''");
+    let check_ps = format!(
+        "if (Get-CimInstance Win32_Process -Filter \"Name = 'python.exe' OR Name = 'pythonw.exe'\" \
+         -ErrorAction SilentlyContinue | Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{needle}') }}) \
+         {{ exit 0 }} else {{ exit 1 }}"
+    );
+    let already_running = hidden(
+        "powershell.exe",
+        &["-NoProfile", "-NonInteractive", "-Command", &check_ps],
+    )
+    .status()
+    .map(|s| s.success())
+    .unwrap_or(false);
+    if already_running {
+        return;
+    }
+
+    let Some(python_exe) = find_python() else {
+        return;
+    };
+
+    let logs = data.join("logs");
+    let _ = fs::create_dir_all(&logs);
+    let log_path = logs.join("windows-scrobbler.log");
+    let (stdout, stderr) = match OpenOptions::new().create(true).append(true).open(&log_path) {
+        Ok(f) => match f.try_clone() {
+            Ok(f_err) => (Stdio::from(f), Stdio::from(f_err)),
+            Err(_) => (Stdio::null(), Stdio::null()),
+        },
+        Err(_) => (Stdio::null(), Stdio::null()),
+    };
+
+    let mut cmd = Command::new(python_exe);
+    cmd.arg(&script)
+        .current_dir(data)
+        .env("MS_PORT", port.to_string())
+        .env("MS_URL", format!("http://127.0.0.1:{port}/api/listenbrainz"))
+        .stdin(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    }
+    let _ = cmd.spawn();
+}
+
 fn stop_server(install: &Path) {
     let script = install.join("scripts").join("stop-ms.ps1");
     if script.is_file() {
@@ -162,9 +230,17 @@ fn stop_server(install: &Path) {
             .join("index.ts")
             .to_string_lossy()
             .replace('\'', "''");
+        let py_helper = install
+            .join("data")
+            .join("windows-scrobbler.py")
+            .to_string_lossy()
+            .replace('\'', "''");
         let ps = format!(
             "Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" -ErrorAction SilentlyContinue | \
              Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{entry}') }} | \
+             ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}; \
+             Get-CimInstance Win32_Process -Filter \"Name = 'python.exe' OR Name = 'pythonw.exe'\" -ErrorAction SilentlyContinue | \
+             Where-Object {{ $_.CommandLine -and $_.CommandLine.Contains('{py_helper}') }} | \
              ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}"
         );
         let _ = hidden(
@@ -716,6 +792,7 @@ fn main() {
         );
     }
 
+    start_windows_scrobbler_if_present(&data, port);
     spawn_tray();
 
     if !background {
